@@ -1,0 +1,10 @@
+.venv/
+.env
+secrets/
+__pycache__/
+.ipynb_checkpoints/
+models/*
+!models/.gitkeep
+outputs/*
+!outputs/.gitkeep
+*.sqlite3
