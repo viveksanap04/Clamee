@@ -1,172 +1,164 @@
-# IoT Humidity and Temperature ML
+# Clamee
 
-A Streamlit dashboard for ESP32/DHT22 telemetry, rolling CSV storage, Supabase persistence, and XGBoost/LSTM/GRU forecasts.
+**Intelligent IoT temperature and humidity forecasting with adaptive sampling**
 
-## Prerequisites
+Clamee is a local-first IoT and machine learning system for monitoring and predicting conditions at an ESP32/DHT22 sensor. It combines real-time Firebase ingestion, short-horizon forecasting, adaptive sampling recommendations, historical archiving, candidate retraining, anomaly detection and a Django dashboard. All models and experiments use the owner's own sensor data, not external weather forecasts.
 
-- Python 3.10 or newer
-- A Firebase Realtime Database project (optional for demo/offline mode)
-- A Supabase project (optional)
+**Release:** V1 local prototype — release verification in progress. Cloud hosting is deferred.
 
-## Clone and install
+## Architecture
+
+```mermaid
+flowchart TD
+    S[ESP32 + DHT22] --> F[(Firebase RTDB)]
+    F --> I[Bounded ingestion and cache]
+    F --> A[(SQLite raw archive)]
+    I --> P[Adaptive forecasting]
+    I --> N[Anomaly detection]
+    P --> L[(Forecast evaluation ledger)]
+    N --> H[Alert center]
+    A --> R[Offline candidate retraining]
+    R --> M[Versioned candidate artifacts]
+    P --> D[Django dashboard]
+    H --> D
+    A --> D
+    P --> C[Sampling recommendation]
+    C -. Explicit opt-in lease .-> F
+    F -. Device reads lease .-> S
+```
+
+| Layer | Technology |
+|---|---|
+| Embedded | ESP32, DHT22, Arduino C++ |
+| Data transport | Firebase Realtime Database |
+| Data science | Python, NumPy, pandas, Jupyter |
+| Forecasting | Persistence, Ridge experiments, TensorFlow/Keras LSTM |
+| Sampling | Offline Q-learning; optional time-limited control |
+| Storage | SQLite, CSV, JSON, local model artifacts |
+| Application | Django, HTML, CSS, JavaScript |
+| Operations | Process launcher, alerts, health checks, unittest |
+
+## Historical forecasting results
+
+Held-out 60-second prediction errors from the original sensor experiments:
+
+| Target | Model | MAE | RMSE |
+|---|---|---:|---:|
+| Temperature (°C) | Persistence | 0.033164 | 0.060544 |
+| Temperature (°C) | LSTM | 0.061816 | 0.077615 |
+| Humidity (%RH percentage points) | Persistence | 0.241225 | 0.371514 |
+| Humidity (%RH percentage points) | LSTM | 1.198461 | 1.503352 |
+
+Persistence outperformed the LSTM on both targets. Model selection is evidence-driven; deep learning is not automatically selected. These are historical sensor-specific errors, not city-level weather accuracy or prospective guarantees. See [Modeling and evaluation](docs/MODELING.md) for methodology and limitations.
+
+## Getting started
+
+Use Windows PowerShell with Anaconda or an equivalent Python 3.11 environment. Commands are run from the repository root.
+
+### 1. Environment
+
+Existing users:
 
 ```powershell
-git clone https://github.com/viveksanap04/iot-humidity-temperature-ml.git
-cd iot-humidity-temperature-ml
-py -3 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+conda activate ai_env
+python -m pip check
+python -m unittest discover -s tests -v
 ```
 
-On macOS/Linux:
-
-```bash
-git clone https://github.com/viveksanap04/iot-humidity-temperature-ml.git
-cd iot-humidity-temperature-ml
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-## Environment variables
-
-Copy [.env.example](.env.example) to `.env` for local development:
+New installations: first verify that the release includes the validated `Requirements-V1.txt`. The historical `requirements.txt` contains older constraints that may not reproduce the existing environment.
 
 ```powershell
-Copy-Item .env.example .env
+conda create -n clamee_v1 python=3.11 -y
+conda activate clamee_v1
+python -m pip install -r Requirements-V1.txt
+python -m pip check
+python -m unittest discover -s tests -v
 ```
 
-| Variable | Required | Purpose |
-|---|---:|---|
-| `FIREBASE_DATABASE_URL` | No | Firebase Realtime Database HTTPS URL, for example `https://PROJECT-ID-default-rtdb.firebaseio.com` |
-| `FIREBASE_DATABASE_ID_TOKEN` | No | Firebase ID token for REST reads/writes |
-| `FIREBASE_SERVICE_ACCOUNT_PATH` | No | Path to a local service-account JSON file |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` | No | Inline service-account JSON for GitHub Actions or Streamlit Cloud |
-| `FIREBASE_LIVE_PATH` | No | Live payload path; defaults to `01_live_sensor` |
-| `FIREBASE_HISTORY_PATH` | No | History payload path; defaults to `02_history` |
-| `FIREBASE_PREDICTIONS_PATH` | No | Prediction write-back path; defaults to `03_predictions` |
-| `SUPABASE_URL` | No | Supabase project URL |
-| `SUPABASE_KEY` | No | Server-side Supabase key. Keep it secret and never expose it in browser code |
-| `ROLLING_DATA_PATH` | No | Local rolling CSV path; defaults to `data/rolling_telemetry.csv` |
-| `DEMO_MODE` | No | `true` enables generated demo telemetry when Firebase is unavailable; defaults to `true` |
-| `DATABASE_TIMEOUT_SECONDS` | No | Firebase/HTTP timeout in seconds; defaults to `8` |
+If the pinned file is not yet available/verified, the maintainer should complete the environment procedure in [Release checklist](docs/RELEASE.md) first.
 
-For Streamlit Cloud, add the same values under **Advanced settings > Secrets** using a TOML mapping, for example:
+### 2. Data and local artifacts
 
-```toml
-FIREBASE_DATABASE_URL = "https://PROJECT-ID-default-rtdb.firebaseio.com"
-FIREBASE_DATABASE_ID_TOKEN = ""
-SUPABASE_URL = "https://PROJECT-ID.supabase.co"
-SUPABASE_KEY = "your-server-only-key"
-ROLLING_DATA_PATH = "data/rolling_telemetry.csv"
-DEMO_MODE = "true"
-DATABASE_TIMEOUT_SECONDS = "8"
-```
+Place the three authorized CSV exports in `dataset/` using the filenames in [Dataset specification](dataset/README.md). Raw datasets, private credentials, trained artifacts and generated outputs are excluded from the public source release by default.
 
-Never commit `.env`, `.streamlit/secrets.toml`, or a service-account JSON file.
+Run the master `Weather_Forecasting.ipynb` or the training CLI (not both unnecessarily). Follow the exact experiment order in [Modeling and evaluation](docs/MODELING.md) to regenerate the sampling and model-selection policies required at runtime. A fresh clone without datasets and policies cannot immediately perform the live pipeline.
 
-## Firebase setup
+### 3. Firebase and hardware
 
-1. Create a Firebase project and a Realtime Database.
-2. Copy the database URL into `FIREBASE_DATABASE_URL`.
-3. For REST reads with rules that require authentication, create a Firebase ID token and set `FIREBASE_DATABASE_ID_TOKEN`.
-4. For scheduled server collection, create a service account with Firebase Realtime Database access, download its JSON, and set either:
-   - local: `FIREBASE_SERVICE_ACCOUNT_PATH=service-account.json`, or
-   - GitHub Actions/Cloud: `FIREBASE_SERVICE_ACCOUNT_JSON` to the complete JSON content.
-5. Apply [firebase-rules.json](firebase-rules.json) to Realtime Database rules.
+Create a local `.env` from `.env.example` if no existing file is present. Set the actual RTDB URL and authorized service-account file. Keep sampling control and forecast writes off initially.
 
-The dashboard must not use a service-account key. Local development and Streamlit Cloud may use the REST URL plus an ID token or demo mode.
+Set up the ESP32 with the local `secrets.h` and sketch in `esp32_weather_station/Clamee_Adaptive/`. Follow [Operations guide](docs/OPERATIONS.md) for secure configuration and hardware setup. Never commit credentials or publish private data.
 
-## Supabase setup
+### 4. Run Clamee
 
-1. Create a Supabase project.
-2. Run [schema.sql](schema.sql) in the Supabase SQL Editor.
-3. The SQL enables RLS and creates least-privilege policies.
-4. Set `SUPABASE_URL` and `SUPABASE_KEY`.
-5. Use a server-only service-role key for collection/forecast writes. Do not place this key in browser code or public repositories.
-
-The dashboard uses the service key only from its server process. In production, prefer a dedicated backend or Edge Function if public users gain direct access.
-
-## Run locally
+Stop previously launched copies of workers. Verify the connection, then start the launcher:
 
 ```powershell
-streamlit run app.py
+python data_bridge.py
+python run_clamee.py --dry-run
+python run_clamee.py
 ```
 
-Open `http://localhost:8501`.
-
-The app will:
-
-1. read `ROLLING_DATA_PATH`,
-2. bootstrap from the phase-1 Firebase export if the rolling CSV is empty,
-3. attempt live sync or generate demo telemetry according to `DEMO_MODE`,
-4. sanitize telemetry and train the selected forecast models.
-
-## Collect data
-
-Run collection once locally:
+After calibration and route registration, start alerts in another activated terminal:
 
 ```powershell
-python collect.py
+python alert_monitor.py --loop --detect
 ```
 
-Verify the expected data and storage state:
+| Local page | URL |
+|---|---|
+| Adaptive dashboard | http://127.0.0.1:8000/adaptive/ |
+| Alert center | http://127.0.0.1:8000/alerts/ |
+| Legacy dashboard | http://127.0.0.1:8000/ |
+
+Check integrated health in a third terminal:
 
 ```powershell
-python collect.py --verify
+python system_health.py --watch 75
 ```
 
-The collector first uses a configured Firebase service account, then falls back to REST with `FIREBASE_DATABASE_ID_TOKEN`, and finally uses the configured demo/offline policy.
+The launcher is local-only; Ctrl+C stops its workers. Adaptive hardware writes and history deletion are not enabled by default. For troubleshooting, backups, retrieval and control, use the operations guide.
 
-## Run tests
+## Repository structure
 
-```powershell
-python -m pytest -q
-python scripts/reset_test_data.py --confirm
-python collect.py --verify
+```text
+Clamee/
+├── dataset/                  # data specification; private CSVs/archive
+├── docs/                     # operations, modeling, release
+├── esp32_weather_station/    # firmware and lease logic
+├── notebooks/                # sampling and forecasting experiments
+├── reinforcement_learning/  # Q-learning
+├── src/                      # reusable processing and model modules
+├── tests/                    # unit and firmware host tests
+├── weather_station_gui/      # Django application
+├── models/                   # generated locally
+├── outputs/                  # generated locally
+├── Weather_Forecasting.ipynb
+├── run_clamee.py
+├── data_bridge.py
+├── adaptive_forecasting.py
+├── data_archiver.py
+├── history_cleanup.py
+├── auto_retrain.py
+├── sensor_anomaly.py
+├── alert_monitor.py
+├── sampling_controller.py
+├── system_health.py
+├── release_checks.py
+├── requirements.txt
+├── .env.example
+└── README.md
 ```
 
-## Reset test data
+## Documentation
 
-Reset only the local rolling CSV:
+- [Operations guide](docs/OPERATIONS.md) — configuration, live workers, hardware control, archives and alerts.
+- [Modeling and evaluation](docs/MODELING.md) — training, experiment design, results, anomaly calibration and candidate retraining.
+- [Release checklist](docs/RELEASE.md) — local verification, dependency reproducibility, GitHub security and versioning.
+- [Dataset specification](dataset/README.md) — schema and required input filenames.
 
-```powershell
-python scripts/reset_test_data.py --confirm
-```
+## Limitations and attribution
 
-To reset Supabase records as well, set `SUPABASE_URL` and `SUPABASE_KEY` and run:
+A previous local 75-second health check passed ingestion, forecasting, ledger, archive and dashboard checks. Physical adaptive cadence, backup completeness/recovery, fresh environment installation and publication remain separate verification gates. No production uptime or battery saving is claimed. The firmware uses a legacy Firebase client; the supported-client/scoped-auth migration is planned for V2.
 
-```powershell
-python scripts/reset_test_data.py --confirm --supabase
-```
-
-The reset script never deletes raw Firebase JSON datasets or the `.env` file.
-
-## Scheduled collection
-
-The GitHub Actions workflow in [.github/workflows/collect.yml](.github/workflows/collect.yml) runs every 30 minutes. Configure these repository secrets:
-
-- `FIREBASE_DATABASE_URL`
-- `FIREBASE_DATABASE_ID_TOKEN` or `FIREBASE_SERVICE_ACCOUNT_JSON`
-- `SUPABASE_URL`
-- `SUPABASE_KEY`
-- `ROLLING_DATA_PATH` is optional and may be a repository variable
-
-The workflow verifies the rolling CSV after collection.
-
-## Deploy to Streamlit Cloud
-
-1. Push the repository to GitHub.
-2. Create a Streamlit Cloud app.
-3. Set the entrypoint to `app.py`.
-4. Choose Python 3.10 or newer.
-5. Add Streamlit secrets using the TOML example above.
-6. Deploy and open the app URL.
-7. Confirm:
-   - the app opens with no traceback,
-   - “Sync live data” displays new or demo data,
-   - the forecast section shows a model result or a clear cold-start warning,
-   - CSV download works,
-   - Supabase writes appear as forecast runs if configured.
+The project builds on the Energy-efficient Weather Station reference project by Andrea Policarpi and Nicola Amoriello, adapted with the owner's own data and independently developed extensions. Verify the original license and attribution requirements before public publication; the reference archive and its trained artifacts are not distributed here.

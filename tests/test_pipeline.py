@@ -1,127 +1,89 @@
+"""Run from root: python -m unittest discover -s tests -v."""
+import os
+import unittest
+import tempfile
+import json
+from pathlib import Path
+from unittest.mock import patch
 import numpy as np
 import pandas as pd
-import pytest
+from sklearn.preprocessing import MinMaxScaler
+from src.data import clean_records, regularize
+from src.sequences import make_sequences
+from src.settings import PAST_WINDOW, FORECAST_WINDOW, STEP_SECONDS
+from forecasting import make_forecast
+from data_bridge import records_from_payload, dedicated_path
+from reinforcement_learning.RL import next_interval, quality, reward
 
-from src.pipeline import (
-    forecast_telemetry,
-    generate_advisory,
-    sanitize_telemetry,
-)
+class PersistenceModel:
+    def predict(self, x, verbose=0):
+        return np.repeat(x[:, -1, 0:1], FORECAST_WINDOW, axis=1)
 
+class Tests(unittest.TestCase):
+    def test_data_and_overlap(self):
+        sample = pd.DataFrame([
+            {"record_id":"a","timestamp":2000,"temperature":30,"humidity":60,"status":True},
+            {"record_id":"a","timestamp":2000,"temperature":30,"humidity":60,"status":True},
+            {"record_id":"b","timestamp":2000,"temperature":32,"humidity":62,"status":True},
+            {"record_id":"c","timestamp":4000,"temperature":None,"humidity":None,"status":False},
+            {"record_id":"d","timestamp":8000,"temperature":30,"humidity":61,"status":True}
+        ])
+        cleaned = clean_records(sample)
+        self.assertEqual(len(cleaned),3)
+        grid=regularize(cleaned)
+        self.assertEqual(grid.iloc[0].temperature,31)
+        self.assertFalse(grid.iloc[1].observed)
+        self.assertEqual(grid.iloc[1].temperature,31)
+        self.assertTrue(np.isnan(grid.iloc[2].temperature))
 
-def make_frame(rows: int = 300, anomalies: bool = False) -> pd.DataFrame:
-    timestamps = pd.date_range(
-        "2026-12-01", periods=rows, freq="5min", tz="UTC"
-    )
-    temperature = 24.0 + 2.0 * np.sin(np.arange(rows) / 18.0)
-    humidity = 60.0 + 8.0 * np.cos(np.arange(rows) / 22.0)
-    frame = pd.DataFrame(
-        {
-            "timestamp": timestamps,
-            "temperature": temperature,
-            "humidity": humidity,
-            "device": "esp32-test",
-            "status": True,
-        }
-    )
-    if anomalies:
-        frame.loc[20, "temperature"] = np.nan
-        frame.loc[21, "temperature"] = 999.0
-        frame.loc[22, "humidity"] = -5.0
-        frame.loc[23, "humidity"] = 120.0
-        frame.loc[24, "timestamp"] = pd.NaT
-    return frame
+    def test_sequences_and_inference(self):
+        now=pd.Timestamp("2026-12-16T17:00:00Z")
+        index=pd.date_range(end=now-pd.Timedelta(seconds=2),periods=100,freq="2s")
+        grid=pd.DataFrame({"temperature":np.linspace(20,30,100),"humidity":np.linspace(50,60,100),"observed":True},index=index)
+        artifacts={}
+        for target in ["temperature","humidity"]:
+            scaler=MinMaxScaler().fit(grid[[target]].to_numpy())
+            x,y,t=make_sequences(grid,target,scaler,1)
+            self.assertEqual(x.shape,(11,PAST_WINDOW,1))
+            self.assertEqual(y.shape,(11,FORECAST_WINDOW))
+            artifacts[target]=(PersistenceModel(),scaler)
+        origin, forecast=make_forecast(grid,artifacts,now)
+        self.assertEqual(len(forecast),FORECAST_WINDOW)
+        self.assertEqual(forecast[0]["timestamp_ms"],origin+STEP_SECONDS*1000)
+        self.assertAlmostEqual(forecast[-1]["temperature"],30,places=4)
+        self.assertAlmostEqual(forecast[-1]["humidity"],60,places=4)
 
+    def test_live_cycle_mock(self):
+        import forecasting as live
+        import data_analytics as analytics
+        now = pd.Timestamp.now(tz="UTC").floor("2s")
+        times = pd.date_range(end=now-pd.Timedelta(seconds=2), periods=100, freq="2s")
+        raw = pd.DataFrame({"record_id":[str(i) for i in range(100)], "timestamp": times.as_unit("ms").asi8,
+                            "temperature":30., "humidity":60., "status":True})
+        artifacts = {t:(PersistenceModel(),MinMaxScaler().fit(np.array([[0.],[100.]])))
+                     for t in ("temperature","humidity")}
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            with patch.object(live,"fetch_recent",return_value=raw), patch.object(live,"write_forecast") as writer, patch.object(live,"OUTPUTS",folder), patch.object(analytics,"OUTPUTS",folder), patch.object(analytics,"DB",folder/"test.sqlite3"):
+                origin, cache=live.run_once(artifacts,None)
+                snapshot=json.loads((folder/"latest_forecast.json").read_text())
+                self.assertEqual(snapshot["status"],"Forecast ready")
+                self.assertTrue(snapshot["forecast"])
+                self.assertEqual(len(cache),100)
+                writer.assert_called_once()
 
-def test_sanitizes_nan_range_duplicate_and_gap_values():
-    frame = make_frame(anomalies=True)
-    frame = pd.concat([frame, frame.iloc[[30]].copy()], ignore_index=True)
+    def test_payload_and_paths(self):
+        df=records_from_payload({"id":{"temperature":30,"humidity":55,"timestamp":1000,"status":True}})
+        self.assertEqual(df.record_id.iloc[0],"id")
+        with patch.dict(os.environ,{"FIREBASE_HISTORY_PATH":"/02_history","FIREBASE_FORECAST_PATH":"/02_history/forecast"}):
+            with self.assertRaises(ValueError):
+                dedicated_path("FIREBASE_FORECAST_PATH","/03_forecasts")
 
-    result = sanitize_telemetry(frame, interval="5min")
+    def test_rl_states(self):
+        self.assertEqual(next_interval(0,0),0)
+        self.assertEqual(next_interval(1,2),2)
+        self.assertEqual(quality(np.array([30,50]),np.array([30,50])),2)
+        self.assertLess(reward(0,2),0)
 
-    assert result.report.invalid_temperature_values >= 2
-    assert result.report.invalid_humidity_values >= 2
-    assert result.report.invalid_timestamp_rows >= 1
-    assert result.report.duplicate_rows >= 1
-    assert result.report.output_rows > 0
-    assert result.frame["timestamp"].is_monotonic_increasing
-
-
-def test_naive_flood_does_not_crash_and_reports_invalid_values():
-    frame = make_frame(rows=20)
-    frame["temperature"] = np.nan
-    frame["humidity"] = np.nan
-
-    result = sanitize_telemetry(frame, interval="5min")
-
-    assert result.report.invalid_temperature_values == 20
-    assert result.report.invalid_humidity_values == 20
-    assert result.report.output_rows == 0
-
-
-def test_duplicate_and_gap_imputation():
-    frame = make_frame(rows=20)
-    frame = pd.concat([frame, frame.iloc[[5]].copy()], ignore_index=True)
-    frame = frame.drop(index=10)
-
-    result = sanitize_telemetry(frame, interval="5min")
-
-    assert result.report.duplicate_rows == 1
-    assert result.report.imputed_gaps == 1
-
-
-@pytest.mark.parametrize("horizon", [0, 7, 2.5, True, "many"])
-def test_invalid_forecast_horizons_are_rejected(horizon):
-    with pytest.raises(ValueError):
-        forecast_telemetry(make_frame(), horizon_hours=horizon)
-
-
-def test_float_horizon_string_is_converted_for_json_payloads():
-    result = forecast_telemetry(make_frame(), horizon_hours=3.0)
-    assert result.horizon_hours == 3
-
-
-def test_cold_start_returns_unavailable_models():
-    result = forecast_telemetry(make_frame(rows=10), horizon_hours=1)
-    assert not all(model.available for model in result.models.values())
-    assert result.warnings
-
-
-def test_xgboost_and_lstm_have_bounded_predictions():
-    result = forecast_telemetry(make_frame(rows=300), horizon_hours=1)
-    assert result.models["xgboost"].available
-    assert result.models["lstm"].available
-    for model in result.models.values():
-        for prediction in model.predictions.values():
-            assert prediction.lower <= prediction.value <= prediction.upper
-
-
-def test_gru_is_available_under_gru_key():
-    result = forecast_telemetry(
-        make_frame(rows=300),
-        horizon_hours=1,
-        recurrent_type="GRU",
-    )
-    assert "gru" in result.models
-    assert result.models["gru"].available
-
-
-def test_yyyy_mm_dd_timestamp_parsing():
-    frame = pd.DataFrame(
-        {
-            "timestamp": [20240101, 20240102],
-            "temperature": [20.0, 21.0],
-            "humidity": [50.0, 52.0],
-        }
-    )
-    result = sanitize_telemetry(frame, interval="1d")
-
-    assert str(result.frame["timestamp"].iloc[0].date()) == "2024-01-01"
-
-
-def test_hinglish_advisory_generation():
-    result = forecast_telemetry(make_frame(rows=300), horizon_hours=1)
-    english = generate_advisory(result, "English")
-    hinglish = generate_advisory(result, "Hinglish")
-    assert isinstance(english, str) and english
-    assert isinstance(hinglish, str) and hinglish
+if __name__=="__main__":
+    unittest.main()
