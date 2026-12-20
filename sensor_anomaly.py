@@ -12,6 +12,7 @@ CACHE = ROOT / 'outputs/ingestion/recent.json'
 
 
 def write_json(path, data):
+    """Write a JSON snapshot atomically so readers never observe a partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(data, indent=2, allow_nan=False), encoding='utf-8')
@@ -19,6 +20,7 @@ def write_json(path, data):
 
 
 def train():
+    """Fit anomaly thresholds from valid historical intervals and save local JSON."""
     import pandas as pd
     from src.data import load_data, clean_records, regularize, split_grid
     print('Calibrating on your CSV training split. No live writes.', flush=True)
@@ -32,6 +34,7 @@ def train():
 
 
 def monitor():
+    """Check the shared sensor cache once and save the current anomaly snapshot."""
     policy = json.loads(POLICY.read_text(encoding='utf-8'))
     if policy.get('version') != 1:
         raise ValueError('Incompatible anomaly policy; train again')
@@ -50,6 +53,7 @@ def monitor():
 
 
 def main():
+    """Train anomaly thresholds or run the read-only sensor monitor."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('mode', choices=['train','once','monitor'])
     p.add_argument('--poll', type=int, default=10)

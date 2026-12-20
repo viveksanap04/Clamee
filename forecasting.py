@@ -12,6 +12,7 @@ from src.sequences import inverse_scale
 from src.settings import OUTPUTS, TARGETS, STEP_SECONDS, PAST_WINDOW, FORECAST_WINDOW
 
 def make_forecast(grid, artifacts, now):
+    """Build one short-horizon prediction for each trained target from a complete recent window."""
     if len(grid) < PAST_WINDOW:
         raise ValueError("Not enough recent readings.")
     history = grid.iloc[-PAST_WINDOW:]
@@ -36,6 +37,7 @@ def make_forecast(grid, artifacts, now):
     return int(origin.timestamp()*1000), predictions
 
 def save_snapshot(payload):
+    """Write the latest forecasting snapshot atomically for dashboard consumers."""
     OUTPUTS.mkdir(exist_ok=True)
     path = OUTPUTS / "latest_forecast.json"
     temp = path.with_suffix(".tmp")
@@ -43,6 +45,7 @@ def save_snapshot(payload):
     temp.replace(path)
 
 def run_once(artifacts, last_origin, cache=None):
+    """Fetch, regularize and evaluate one bounded live forecasting cycle."""
     # Initial bounded snapshot, then only new/repeated latest timestamps.
     # Keep recent records locally rather than downloading history every poll.
     since = None if cache is None or cache.empty else pd.to_numeric(cache.timestamp, errors="coerce").max()
@@ -77,6 +80,7 @@ def run_once(artifacts, last_origin, cache=None):
     return last_origin, raw
 
 def main():
+    """Run live forecasting once or poll periodically until interrupted."""
     p = argparse.ArgumentParser()
     p.add_argument("--once", action="store_true")
     p.add_argument("--poll", type=float, default=5)

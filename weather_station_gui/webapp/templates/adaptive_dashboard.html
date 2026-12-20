@@ -1,12 +1,43 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Clamee | Adaptive dashboard</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Clamee | Monitoring dashboard</title>
 <style>
 :root{color-scheme:dark;--bg:#101820;--panel:#192630;--border:#30414c;--muted:#a5b5bf;--text:#eef5f7;--teal:#5dd9c1;--orange:#ffc078}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}main{max-width:1300px;margin:auto;padding:28px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:22px}h1{font-size:29px;margin:0}h2{font-size:17px;margin:0 0 12px}p{margin:7px 0;color:var(--muted)}a{color:var(--teal)}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px;min-width:0}.value{font-size:30px;font-weight:650;margin:6px 0;overflow-wrap:anywhere}.small{font-size:12px;color:var(--muted)}.status{color:var(--teal);font-weight:600}.warn{color:var(--orange)}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}.chart{width:100%;height:230px;display:block}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}th,td{padding:9px;border-bottom:1px solid var(--border);white-space:nowrap}th{color:var(--muted)}select{background:var(--bg);color:var(--text);padding:5px;border:1px solid var(--border);border-radius:6px}footer{margin:20px 0;color:var(--muted);font-size:12px}@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:540px){main{padding:14px}.grid,.two{grid-template-columns:1fr}.value{font-size:26px}}
-</style></head><body><main><header><div><h1>Clamee <span class="small">/ Weather intelligence</span></h1><p id="status" role="status">Waiting for data…</p></div><a href="/">Classic dashboard</a></header>
+
+[hidden]{display:none!important}
+.nav-button{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border:1px solid var(--teal);border-radius:8px;background:transparent;color:var(--teal);font:600 14px system-ui,sans-serif;cursor:pointer;min-height:44px}
+.nav-button:hover{background:#5dd9c119}.nav-button:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.nav-button[aria-expanded="true"]{background:var(--teal);color:var(--bg)}
+.alert-heading{margin:0 0 16px}.alert-heading h2{font-size:22px;margin:0}
+#alertsView .healthy,#alertsView .info{color:var(--teal)}
+#alertsView .critical{color:#ff8e8e}
+#alertsView .warning{color:var(--orange)}
+#alertsView .bar{height:12px;border-radius:5px;background:var(--border);display:flex;overflow:hidden;margin:12px 0}
+#alertsView .bar span{height:100%}
+#alertsView .bar .critical{background:#ff8e8e}
+#alertsView .bar .warning{background:var(--orange)}
+#alertsView .bar .info{background:var(--teal)}
+#alertsView td{white-space:normal;vertical-align:top}
+#alertsView td:first-child,#alertsView td:nth-child(2){white-space:nowrap}
+
+</style></head><body><main><header><div><h1>Clamee <span class="small">/ Weather intelligence</span></h1><p id="status" role="status">Waiting for data…</p></div><button type="button" class="nav-button" id="alertsToggle" aria-controls="alertsView" aria-expanded="false">Sensor alerts</button></header>
+<div id="forecastView">
 <div class="grid"><section class="panel"><div class="small">Temperature</div><div class="value" id="temp">—</div><p id="sensorAge">No observation</p></section><section class="panel"><div class="small">Humidity</div><div class="value" id="hum">—</div><p>Latest valid observation</p></section><section class="panel"><div class="small">Observed sampling interval</div><div class="value" id="actualStep">—</div><p id="efficiency">Nominal readings/day: —</p></section><section class="panel"><div class="small">Q-Learning recommendation</div><div class="value" id="recStep">—</div><p>Recommendation only, not hardware confirmation</p></section></div>
 <div class="grid two"><section class="panel"><h2>Temperature forecast</h2><canvas class="chart" id="temperature" aria-label="Temperature actual and forecast time series"></canvas><div class="legend"><span style="color:#5dd9c1">● Actual</span><span style="color:#b4a4ff">● Selected policy</span><span style="color:#ffc078">● LSTM</span><span style="color:#8aa3bc">● Persistence</span></div></section><section class="panel"><h2>Humidity forecast</h2><canvas class="chart" id="humidity" aria-label="Humidity actual and forecast time series"></canvas><div class="legend"><span style="color:#5dd9c1">● Actual</span><span style="color:#b4a4ff">● Selected policy</span><span style="color:#ffc078">● LSTM</span><span style="color:#8aa3bc">● Persistence</span></div></section></div>
 <div class="grid two"><section class="panel"><h2>Active model selection</h2><p>Temperature: <strong id="tempModel">—</strong></p><p>Humidity: <strong id="humModel">—</strong></p><p>Frozen validation policy; fallback possible.</p><div class="scroll"><table><thead><tr><th>Target</th><th>Cadence</th><th>Model</th><th>Validation MAE</th></tr></thead><tbody id="rules"></tbody></table></div></section><section class="panel"><h2>Data storage &amp; retention</h2><div class="small">Archived records</div><div class="value" id="count">—</div><p id="archiveInfo">Archive not checked</p><p id="lastSaved">Last saved: —</p><p>Firebase retention target: 24 hours (not verified)</p><p>Firebase record count / cleanup activity: unavailable (not instrumented).</p><p>No deletion or control actions are available on this dashboard.</p></section></div>
 <section class="panel"><h2>Live forecast evaluation</h2><p>Matched future observations; cumulative metrics. Counts can differ between models; compare with caution.</p><label>Forecast horizon <select id="horizon"><option>8</option><option>16</option><option>24</option><option>32</option><option>40</option><option>48</option><option selected>56</option></select> seconds</label><div class="scroll"><table><thead><tr><th>Target</th><th>Model</th><th>MAE</th><th>RMSE</th><th>Matched</th></tr></thead><tbody id="live"></tbody></table></div></section>
-<section class="panel" style="margin-top:14px"><h2>Historical experiment · 56 seconds</h2><p>Previously inspected test data; not an independent prospective evaluation.</p><div class="scroll"><table><thead><tr><th>Target</th><th>Cadence</th><th>Model</th><th>MAE</th><th>RMSE</th><th>Matched origins</th></tr></thead><tbody id="offline"></tbody></table></div></section><footer>Local read-only dashboard · refreshes every 5 seconds · time labels use browser local time · no measured energy savings</footer></main>
+<section class="panel" style="margin-top:14px"><h2>Historical experiment · 56 seconds</h2><p>Previously inspected test data; not an independent prospective evaluation.</p><div class="scroll"><table><thead><tr><th>Target</th><th>Cadence</th><th>Model</th><th>MAE</th><th>RMSE</th><th>Matched origins</th></tr></thead><tbody id="offline"></tbody></table></div></section><footer>Local read-only dashboard · refreshes every 5 seconds · time labels use browser local time · no measured energy savings</footer></div>
+<section id="alertsView" hidden aria-label="Sensor alerts"><div class="alert-heading"><h2>Sensor alerts</h2><p id="alertStatus" role="status">Waiting for alert worker</p></div>
+<div class="grid">
+<section class="panel"><div class="small">Monitoring state</div><div class="value" id="state">—</div></section>
+<section class="panel"><div class="small">Flags in latest 60 s</div><div class="value" id="active">—</div></section>
+<section class="panel"><div class="small">Critical alerts / 24 h</div><div class="value critical" id="crit">—</div></section>
+<section class="panel"><div class="small">Warnings / 24 h</div><div class="value warning" id="warn">—</div></section>
+</div>
+<section class="panel"><h2>Alert distribution · last 24 hours</h2><p id="summary">No data yet</p><div class="bar" id="bar" role="img" aria-label="Alert severity distribution"></div><div class="legend"><span class="critical">● Critical</span><span class="warning">● Warning</span><span class="info">● Recovery / information</span></div></section>
+<section class="panel" style="margin-top:14px"><h2>Recent alerts</h2><label>Severity<select id="filter"><option value="">All alerts</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="info">Information</option></select></label><p>Up to 100 most recent recorded events. Repeated flags from overlapping windows are deduplicated.</p>
+<div class="scroll"><table><thead><tr><th>Detected time</th><th>Sensor time</th><th>Severity</th><th>Event</th><th>Details</th></tr></thead><tbody id="history"><tr><td colspan="5">Waiting for data</td></tr></tbody></table></div></section>
+<footer>Local alerts only · no notifications sent externally · unusual changes require review, not automatic deletion · refreshes every 5 seconds</footer>
+</section>
+</main>
 <script>
 'use strict';const $=id=>document.getElementById(id), text=(id,v)=>$(id).textContent=v, fmt=(v,n=3)=>Number.isFinite(v)?v.toFixed(n):'—', count=v=>Number.isFinite(v)?v.toLocaleString():'—';let data=null;
 function table(id,rows,columns){const body=$(id);body.replaceChildren();if(!rows.length){let tr=body.insertRow(),td=tr.insertCell();td.colSpan=columns.length;td.textContent='No data yet';return}for(const r of rows){let tr=body.insertRow();for(const f of columns){let td=tr.insertCell();td.textContent=f(r)}}}
@@ -14,4 +45,40 @@ function chart(target,d){const c=$(target), w=c.clientWidth||300,h=230,ratio=win
 function live(){if(data)table('live',data.live_metrics.filter(r=>r.seconds_ahead===Number($('horizon').value)),[r=>r.target,r=>r.model,r=>fmt(r.MAE),r=>fmt(r.RMSE),r=>count(r.matched)])}
 function render(d){data=d;const last=d.actual.at(-1);text('status',d.status+(d.updated_ms?' · '+new Date(d.updated_ms).toLocaleTimeString():''));$('status').className=d.sensor_fresh?'status':'warn';text('temp',last?fmt(last.temperature,1)+' °C':'—');text('hum',last?fmt(last.humidity,1)+' %':'—');text('sensorAge',last?(d.sensor_fresh?'Fresh':'Stale / last known')+' · '+fmt(d.sensor_age_seconds,0)+'s old':'No observation');text('actualStep',d.observed_interval_seconds?d.observed_interval_seconds+' s':'—');text('recStep',d.recommended_interval_seconds?d.recommended_interval_seconds+' s':'—');text('efficiency',d.observed_interval_seconds?'Nominal '+count(86400/d.observed_interval_seconds)+'/day · '+fmt((1-2/d.observed_interval_seconds)*100,0)+'% fewer vs 2s':'Cadence unknown');text('tempModel',d.selected_models.temperature||'—');text('humModel',d.selected_models.humidity||'—');text('count',count(d.archive.records));text('archiveInfo',d.archive.status+(Number.isFinite(d.archive.bytes)?' · '+fmt(d.archive.bytes/1048576,2)+' MiB':'') );text('lastSaved','Last archived change: '+(d.archive.last_saved_utc?new Date(d.archive.last_saved_utc).toLocaleString():'—'));table('rules',d.selection_rules,[r=>r.target,r=>r.step_seconds+'s',r=>r.selected_model,r=>fmt(r.validation_mae)]);table('offline',d.offline_metrics,[r=>r.target,r=>(r.step_seconds||'—')+'s',r=>r.model,r=>fmt(r.MAE),r=>fmt(r.RMSE),r=>count(r.matched)]);live();chart('temperature',d);chart('humidity',d)}
 async function refresh(){try{const r=await fetch('/api/adaptive/',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();render(await r.json())}catch(e){text('status','Dashboard API unavailable · displayed values may be stale');$('status').className='warn';text('sensorAge','Unverified / stale');for(const id of ['actualStep','recStep','tempModel','humModel'])text(id,'—');text('efficiency','Cadence unknown');if(data){data={...data,forecast:[]};chart('temperature',data);chart('humidity',data)}}finally{setTimeout(refresh,5000)}}$('horizon').addEventListener('change',live);window.addEventListener('resize',()=>{if(data){chart('temperature',data);chart('humidity',data)}});refresh();
-</script></body></html>
+</script><script>
+(function(){
+'use strict';const $=id=>document.getElementById(id),txt=(id,v)=>$(id).textContent=v;let data=null;
+const states={MONITORING:'Monitoring',MONITOR_UNAVAILABLE:'Detector unavailable',MONITOR_STALE:'Detector stale',SENSOR_UNAVAILABLE:'Sensor unavailable',ALERT_WORKER_UNAVAILABLE:'Alert worker unavailable',ALERT_WORKER_STALE:'Alert worker stale'};
+const clock=x=>Number.isFinite(x)?new Date(x).toLocaleString():'—';
+const pretty=x=>String(x||'Unknown').replaceAll('_',' ').toLowerCase();
+function details(d){return Object.entries(d||{}).map(([k,v])=>pretty(k)+': '+(v===null?'—':v)).join(' · ')||'—'}
+function history(){const body=$('history');body.replaceChildren();let rows=(data?.recent||[]).filter(r=>!$('filter').value||r.severity===$('filter').value);if(!rows.length){let td=body.insertRow().insertCell();td.colSpan=5;td.textContent='No recorded alerts for this filter';return}for(const r of rows){let tr=body.insertRow();for(const [i,v] of [clock(r.detected_ms),clock(r.sensor_ms),r.severity,pretty(r.kind),details(r.detail)].entries()){let td=tr.insertCell();td.textContent=v;if(i===2&&['critical','warning','info'].includes(v))td.className=v}}}
+function render(d){data=d;const ok=d.state==='MONITORING';txt('state',states[d.state]||d.state);$('state').className='value '+(ok?'healthy':'critical');txt('alertStatus',ok?'Live monitoring · '+clock(d.updated_ms):'Monitoring unavailable or interrupted · '+clock(d.updated_ms));txt('active',d.active_flags??'—');const counts=d.counts_24h||{}, validHistory=d.updated_ms!==null;txt('crit',validHistory?(counts.critical||0):'—');txt('warn',validHistory?(counts.warning||0):'—');const total=['critical','warning','info'].reduce((n,k)=>n+(counts[k]||0),0);txt('summary',validHistory?total+' recorded events':'No alert history available');$('bar').replaceChildren();for(const k of ['critical','warning','info']){if(total&&counts[k]){const span=document.createElement('span');span.className=k;span.style.width=(100*counts[k]/total)+'%';span.title=k+': '+counts[k];$('bar').appendChild(span)}}history()}
+async function refresh(){try{const r=await fetch('/api/alerts/',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();render(await r.json())}catch(e){txt('alertStatus','Alerts API unavailable — history may be stale');txt('state','Unavailable');$('state').className='value critical';txt('active','—');txt('crit','—');txt('warn','—');}finally{setTimeout(refresh,5000)}}
+$('filter').addEventListener('change',history);refresh();
+
+})();
+</script>
+<script>
+
+(function () {
+    'use strict';
+    const button = document.getElementById('alertsToggle');
+    const forecastView = document.getElementById('forecastView');
+    const alertsView = document.getElementById('alertsView');
+
+    // Keep one URL and switch only the visible panel; both monitors stay live.
+    button.addEventListener('click', () => {
+        const showAlerts = alertsView.hidden;
+        forecastView.hidden = showAlerts;
+        alertsView.hidden = !showAlerts;
+        button.setAttribute('aria-expanded', String(showAlerts));
+        button.textContent = showAlerts ? 'Back to dashboard' : 'Sensor alerts';
+        if (!showAlerts) {
+            // Canvas charts need their actual visible width again.
+            window.dispatchEvent(new Event('resize'));
+        }
+    });
+})();
+</script>
+</body></html>

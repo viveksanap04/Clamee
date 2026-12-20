@@ -18,10 +18,12 @@ OUT = OUTPUTS / 'adaptive'
 
 
 def ms(timestamp):
+    """Convert a pandas timestamp to Unix milliseconds."""
     return int(timestamp.timestamp() * 1000)
 
 
 def load_policies():
+    """Load the frozen model-selection and sampling policies used by this runner."""
     selection = json.loads((OUTPUTS / 'model_selection/selection_policy.json').read_text(encoding='utf-8'))
     sampling = json.loads((OUTPUTS / 'sampling_policy.json').read_text(encoding='utf-8'))
     if selection.get('selection_split') != 'validation' or selection.get('horizons_seconds') != list(HORIZONS):
@@ -111,6 +113,7 @@ def update_ledger(path, grid, rows, issued_ms):
 
 
 def save_snapshot(payload, directory=OUT):
+    """Write one atomic forecast snapshot so dashboard readers never see partial JSON."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / 'latest_forecast.json'
     temp = path.with_suffix('.tmp')
@@ -119,6 +122,7 @@ def save_snapshot(payload, directory=OUT):
 
 
 def run_once(selection, sampling, candidates=None, cache=None, directory=OUT):
+    """Generate, evaluate and save one bounded shadow-forecast cycle."""
     # Bounded incremental reads, preserving the working bridge and its rules.
     since = None if cache is None or cache.empty else pd.to_numeric(cache.timestamp, errors='coerce').max()
     recent = fetch_recent(limit=180, since_ms=None if pd.isna(since) else since)
@@ -150,6 +154,7 @@ def run_once(selection, sampling, candidates=None, cache=None, directory=OUT):
 
 
 def main():
+    """Run one shadow cycle or repeat it until the process is interrupted."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--once', action='store_true')
     p.add_argument('--poll', type=float, default=5)

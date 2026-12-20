@@ -7,7 +7,7 @@
 #include <DHT.h>
 #include <Firebase_ESP_Client.h>
 
-// 1–2. Local credentials and database paths
+// Local credentials and database paths are kept outside the source release.
 #include "secrets.h"
 #include "sampling_lease.h"
 #define LIVE_PATH "/01_live_sensor"

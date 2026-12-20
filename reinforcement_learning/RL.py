@@ -13,17 +13,21 @@ ACTIONS = ["faster", "same", "slower"]
 THRESHOLD = .2  # reference-style combined change threshold; review in real trials
 
 def quality(previous, current):
+    """Map the absolute change between readings to a poor, acceptable or slow-change state."""
     error = float(np.abs(current-previous).sum())
     return 0 if error > THRESHOLD else 1 if error >= THRESHOLD/2 else 2
 
 def next_interval(interval_index, action):
+    """Move one step along the configured faster, same or slower action range."""
     return int(np.clip(interval_index + action - 1, 0, len(INTERVALS)-1))
 
 def reward(quality_state, interval_index):
+    """Combine state quality with the simulated interval length for offline Q-learning."""
     # Reference: penalty for poor quality; reward longer intervals at acceptable quality.
     return [-1, 1.5, 1][quality_state] * int(INTERVALS[interval_index])
 
 def simulate(values, q, training, rng, fixed=False):
+    """Run a chronological offline simulation and return reward and held-error metrics."""
     total, samples, loss_t, loss_h, points = 0., 0, 0., 0., 0
     i, interval = 1, 0
     previous = values[0]
@@ -57,6 +61,7 @@ def simulate(values, q, training, rng, fixed=False):
             "held_humidity_mae": float(loss_h/points) if points else None}
 
 def train_policy():
+    """Train the Q-table on the local chronological training split and evaluate it offline."""
     datasets = load_data()
     clean = clean_records(pd.concat(datasets.values(), ignore_index=True))
     splits = split_grid(regularize(clean))
@@ -77,6 +82,7 @@ def train_policy():
     return result
 
 def recommend(publish=False):
+    """Recommend an interval from the latest valid readings, optionally publishing a lease."""
     from data_bridge import fetch_recent, publish_control
     from time import time
     policy = json.loads((OUTPUTS / "sampling_policy.json").read_text())
