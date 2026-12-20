@@ -1,10 +1,35 @@
+# Python & Environments
 .venv/
-.env
-secrets/
 __pycache__/
+*.pyc
 .ipynb_checkpoints/
+
+# Credentials & Secrets
+.env
+.env.*
+!.env.example
+secrets/
+secrets.h
+*serviceAccountKey*.json
+*.pem
+*.key
+
+# Private Datasets
+dataset/archive/
+dataset/*.csv
+
+# Generated Models & Outputs
 models/*
 !models/.gitkeep
 outputs/*
 !outputs/.gitkeep
+
+# Databases
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Development & Reference Files
+.codeviz/
+reference/
+backups/
